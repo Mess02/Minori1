@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Accesso amministratore</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at top, #8e9dff 0, #4b3ca6 30%, #1a1338 80%);
+      color: #fff;
+      padding: 16px;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: rgba(15, 16, 40, 0.9);
+      border-radius: 24px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+      padding: 24px 22px 26px 22px;
+      backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .logo-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #ffd54f, #ff6f00);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: #1b130a;
+    }
+
+    .logo-text-main {
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+
+    .logo-text-sub {
+      font-size: 0.8rem;
+      opacity: 0.7;
+    }
+
+    h1 {
+      font-size: 1.4rem;
+      margin-bottom: 6px;
+    }
+
+    .subtitle {
+      font-size: 0.9rem;
+      color: #d0d3ff;
+      margin-bottom: 18px;
+    }
+
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    label {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #a8b0ff;
+      margin-bottom: 2px;
+    }
+
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(7, 7, 26, 0.85);
+      color: #fff;
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+    }
+
+    input[type="text"]::placeholder,
+    input[type="password"]::placeholder {
+      color: rgba(200, 204, 255, 0.55);
+    }
+
+    input[type="text"]:focus,
+    input[type="password"]:focus {
+      border-color: #7c88ff;
+      box-shadow: 0 0 0 1px rgba(124, 136, 255, 0.8);
+      background: rgba(7, 7, 26, 0.95);
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .btn-login {
+      margin-top: 4px;
+      width: 100%;
+      border: none;
+      border-radius: 999px;
+      padding: 10px 14px;
+      font-size: 0.98rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: #1b1530;
+      background: linear-gradient(135deg, #ffd54f, #ff9100);
+      box-shadow: 0 12px 30px rgba(255, 167, 38, 0.4);
+      transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+    }
+
+    .btn-login:hover {
+      filter: brightness(1.05);
+      transform: translateY(-1px);
+      box-shadow: 0 14px 34px rgba(255, 167, 38, 0.45);
+    }
+
+    .btn-login:active {
+      transform: translateY(0);
+      box-shadow: 0 6px 18px rgba(255, 167, 38, 0.35);
+    }
+
+    .status {
+      min-height: 18px;
+      margin-top: 6px;
+      font-size: 0.85rem;
+    }
+
+    .status.error {
+      color: #ff8a80;
+    }
+
+    .status.success {
+      color: #b9f6ca;
+    }
+
+    .footer {
+      margin-top: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      color: #9da3ff;
+      opacity: 0.8;
+    }
+
+    .link-main {
+      color: #ffd54f;
+      text-decoration: none;
+    }
+
+    .link-main:hover {
+      text-decoration: underline;
+    }
+
+    @media (max-width: 480px) {
+      .card {
+        padding: 20px 18px 22px 18px;
+        border-radius: 20px;
+      }
+
+      h1 {
+        font-size: 1.2rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">
+      <div class="logo-icon">L</div>
+      <div>
+        <div class="logo-text-main">Leaderboard Admin</div>
+        <div class="logo-text-sub">Accesso riservato</div>
+      </div>
+    </div>
+
+    <h1>Accedi per continuare</h1>
+    <p class="subtitle">Inserisci le tue credenziali amministratore per gestire i punteggi.</p>
+
+    <form id="login-form">
+      <div class="field">
+        <label for="username">Email o username</label>
+        <input type="text" id="username" name="username" autocomplete="username" placeholder="admin" required />
+      </div>
+
+      <div class="field">
+        <label for="password">Password</label>
+        <input type="password" id="password" name="password" autocomplete="current-password" placeholder="••••••••"
+          required />
+      </div>
+
+      <button type="submit" class="btn-login" id="login-btn">Accedi</button>
+      <div id="status" class="status"></div>
+    </form>
+
+    <div class="footer">
+      <span>Solo per uso interno</span>
+      <a href="/" class="link-main">Torna alla classifica</a>
+    </div>
+  </div>
+
+  <script>
+    function getRedirectParam() {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('redirect') || '/admin';
+    }
+
+    async function handleLogin(event) {
+      event.preventDefault();
+      const form = document.getElementById('login-form');
+      const status = document.getElementById('status');
+      const btn = document.getElementById('login-btn');
+
+      const username = form.username.value.trim();
+      const password = form.password.value;
+
+      status.textContent = '';
+      status.className = 'status';
+
+      btn.disabled = true;
+      btn.textContent = 'Accesso in corso...';
+
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ username, password })
+        });
+
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || 'Errore di autenticazione');
+        }
+
+        status.textContent = 'Accesso effettuato, reindirizzamento...';
+        status.className = 'status success';
+
+        setTimeout(() => {
+          window.location.href = getRedirectParam();
+        }, 500);
+      } catch (err) {
+        status.textContent = err.message;
+        status.className = 'status error';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Accedi';
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('login-form').addEventListener('submit', handleLogin);
+    });
+  </script>
+</body>
+</html>
+
