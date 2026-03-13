@@ -1,7 +1,7 @@
 const path = require('path');
 const express = require('express');
-const sqlite3 = require('sqlite3').verbose();
 const cors = require('cors');
+const { Pool } = require('pg');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -45,56 +45,42 @@ function requireAdminApi(req, res, next) {
   return res.status(401).json({ error: 'Non autorizzato' });
 }
 
-// Database setup
-const dbPath = path.join(__dirname, 'leaderboard.db');
-const db = new sqlite3.Database(dbPath);
+// Database Postgres (Supabase)
+// Usa preferibilmente la variabile d'ambiente DATABASE_URL (es. da .env con il Session Pooler Supabase)
+const DATABASE_URL='postgresql://postgres.qcmoghbovtivaxipfups:lXNniQeeSflmAsfb@aws-1-eu-west-1.pooler.supabase.com:5432/postgres';
 
-db.serialize(() => {
-  db.run(`
-    CREATE TABLE IF NOT EXISTS player_scores (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      player_name TEXT NOT NULL,
-      presenza REAL NOT NULL DEFAULT 0,
-      puntualita REAL NOT NULL DEFAULT 0,
-      servizi REAL NOT NULL DEFAULT 0,
-      bonus REAL NOT NULL DEFAULT 0,
-      malus REAL NOT NULL DEFAULT 0,
-      quest_settimanali REAL NOT NULL DEFAULT 0,
-      sentiero REAL NOT NULL DEFAULT 0,
-      note TEXT,
-      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-  
-  // Migrazione: aggiungi colonne solo se non esistono (gestisce database esistenti)
-  db.all("PRAGMA table_info(player_scores)", [], (err, columns) => {
-    if (err) {
-      console.error('Errore nel controllo colonne:', err);
-      return;
-    }
-    
-    const existingColumns = columns.map(c => c.name);
-    const columnsToAdd = [
-      { name: 'presenza', type: 'REAL DEFAULT 0' },
-      { name: 'puntualita', type: 'REAL DEFAULT 0' },
-      { name: 'servizi', type: 'REAL DEFAULT 0' },
-      { name: 'bonus', type: 'REAL DEFAULT 0' },
-      { name: 'malus', type: 'REAL DEFAULT 0' },
-      { name: 'quest_settimanali', type: 'REAL DEFAULT 0' },
-      { name: 'sentiero', type: 'REAL DEFAULT 0' },
-      { name: 'note', type: 'TEXT' }
-    ];
-    
-    columnsToAdd.forEach(col => {
-      if (!existingColumns.includes(col.name)) {
-        db.run(`ALTER TABLE player_scores ADD COLUMN ${col.name} ${col.type}`, (err) => {
-          if (err && !err.message.includes('duplicate column')) {
-            console.error(`Errore aggiunta colonna ${col.name}:`, err);
-          }
-        });
-      }
-    });
-  });
+
+const pool = new Pool({
+  connectionString: DATABASE_URL,
+  ssl: { rejectUnauthorized: false }
+});
+
+async function initDb() {
+  const client = await pool.connect();
+  try {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS player_scores (
+        id SERIAL PRIMARY KEY,
+        player_name TEXT NOT NULL,
+        presenza DOUBLE PRECISION NOT NULL DEFAULT 0,
+        puntualita DOUBLE PRECISION NOT NULL DEFAULT 0,
+        servizi DOUBLE PRECISION NOT NULL DEFAULT 0,
+        bonus DOUBLE PRECISION NOT NULL DEFAULT 0,
+        malus DOUBLE PRECISION NOT NULL DEFAULT 0,
+        quest_settimanali DOUBLE PRECISION NOT NULL DEFAULT 0,
+        sentiero DOUBLE PRECISION NOT NULL DEFAULT 0,
+        note TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )
+    `);
+  } finally {
+    client.release();
+  }
+}
+
+initDb().catch(err => {
+  console.error('Errore inizializzazione database:', err);
+  process.exit(1);
 });
 
 // Helper: calcola totale
@@ -109,29 +95,8 @@ function computeTotal(row) {
 }
 
 // API: classifica totale (somma di tutti i punteggi storici per giocatore)
-app.get('/api/leaderboard', (req, res) => {
-  // Prima verifica se la tabella esiste e ha le colonne corrette
-  db.all("PRAGMA table_info(player_scores)", [], (err, columns) => {
-    if (err) {
-      console.error('Errore controllo colonne:', err);
-      return res.status(500).json({ 
-        error: 'Errore nel controllo del database',
-        details: err.message 
-      });
-    }
-    
-    const columnNames = columns.map(c => c.name);
-    const requiredColumns = ['presenza', 'puntualita', 'servizi', 'bonus', 'malus', 'quest_settimanali', 'sentiero'];
-    const missingColumns = requiredColumns.filter(col => !columnNames.includes(col));
-    
-    if (missingColumns.length > 0) {
-      console.error('Colonne mancanti:', missingColumns);
-      return res.status(500).json({ 
-        error: 'Database non aggiornato. Elimina il file leaderboard.db e riavvia il server per ricreare il database con la struttura corretta.',
-        details: `Colonne mancanti: ${missingColumns.join(', ')}`
-      });
-    }
-    
+app.get('/api/leaderboard', async (req, res) => {
+  try {
     const sql = `
       SELECT
         player_name,
@@ -147,92 +112,102 @@ app.get('/api/leaderboard', (req, res) => {
       GROUP BY player_name
     `;
 
-    db.all(sql, [], (err, rows) => {
-      if (err) {
-        console.error('Errore query leaderboard:', err);
-        return res.status(500).json({ 
-          error: 'Errore nel recupero della classifica',
-          details: err.message 
-        });
-      }
+    const { rows } = await pool.query(sql);
 
-      const items = rows
-        .map(r => ({
-          name: r.player_name,
-          presenza: r.presenza || 0,
-          puntualita: r.puntualita || 0,
-          servizi: r.servizi || 0,
-          bonus: r.bonus || 0,
-          malus: r.malus || 0,
-          quest_settimanali: r.quest_settimanali || 0,
-          sentiero: r.sentiero || 0,
-          total: computeTotal(r),
-          created_at: r.last_created_at
-        }))
-        .sort((a, b) => b.total - a.total);
+    const items = rows
+      .map(r => ({
+        name: r.player_name,
+        presenza: Number(r.presenza) || 0,
+        puntualita: Number(r.puntualita) || 0,
+        servizi: Number(r.servizi) || 0,
+        bonus: Number(r.bonus) || 0,
+        malus: Number(r.malus) || 0,
+        quest_settimanali: Number(r.quest_settimanali) || 0,
+        sentiero: Number(r.sentiero) || 0,
+        total: computeTotal(r),
+        created_at: r.last_created_at
+      }))
+      .sort((a, b) => b.total - a.total);
 
-      res.json(items);
+    res.json(items);
+  } catch (err) {
+    console.error('Errore query leaderboard:', err);
+    return res.status(500).json({
+      error: 'Errore nel recupero della classifica',
+      details: err.message
     });
-  });
+  }
 });
 
 // API: storico di un giocatore (tutti i record nel tempo)
-app.get('/api/history/:playerName', (req, res) => {
+app.get('/api/history/:playerName', async (req, res) => {
   const playerName = req.params.playerName;
   const sql = `
     SELECT *
     FROM player_scores
-    WHERE player_name = ?
-    ORDER BY datetime(created_at) ASC
+    WHERE player_name = $1
+    ORDER BY created_at ASC
   `;
 
-  db.all(sql, [playerName], (err, rows) => {
-    if (err) {
-      console.error(err);
-      return res.status(500).json({ error: 'Errore nel recupero dello storico' });
-    }
+  try {
+    const { rows } = await pool.query(sql, [playerName]);
 
     const history = rows.map(r => ({
       id: r.id,
       name: r.player_name,
-      presenza: r.presenza || 0,
-      puntualita: r.puntualita || 0,
-      servizi: r.servizi || 0,
-      bonus: r.bonus || 0,
-      malus: r.malus || 0,
-      quest_settimanali: r.quest_settimanali || 0,
-      sentiero: r.sentiero || 0,
+      presenza: Number(r.presenza) || 0,
+      puntualita: Number(r.puntualita) || 0,
+      servizi: Number(r.servizi) || 0,
+      bonus: Number(r.bonus) || 0,
+      malus: Number(r.malus) || 0,
+      quest_settimanali: Number(r.quest_settimanali) || 0,
+      sentiero: Number(r.sentiero) || 0,
       note: r.note || '',
       total: computeTotal(r),
       created_at: r.created_at
     }));
 
     res.json(history);
-  });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'Errore nel recupero dello storico' });
+  }
 });
 
 // API: inserimento nuovo punteggio (pannello admin)
-app.post('/api/admin/score', requireAdminApi, (req, res) => {
+app.post('/api/admin/score', requireAdminApi, async (req, res) => {
   const { player_name, presenza, puntualita, servizi, bonus, malus, quest_settimanali, sentiero, note } = req.body || {};
 
-  if (!player_name || 
-      [presenza, puntualita, servizi, bonus, malus, quest_settimanali, sentiero].some(v => typeof v !== 'number')) {
+  if (
+    !player_name ||
+    [presenza, puntualita, servizi, bonus, malus, quest_settimanali, sentiero].some(
+      v => typeof v !== 'number'
+    )
+  ) {
     return res.status(400).json({ error: 'Dati non validi. Inserire nome e punteggi numerici.' });
   }
 
   const sql = `
     INSERT INTO player_scores (player_name, presenza, puntualita, servizi, bonus, malus, quest_settimanali, sentiero, note)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    RETURNING id
   `;
 
-  db.run(sql, [player_name, presenza, puntualita, servizi, bonus, malus, quest_settimanali, sentiero, note || null], function (err) {
-    if (err) {
-      console.error(err);
-      return res.status(500).json({ error: 'Errore durante il salvataggio del punteggio' });
-    }
+  try {
+    const { rows } = await pool.query(sql, [
+      player_name,
+      presenza,
+      puntualita,
+      servizi,
+      bonus,
+      malus,
+      quest_settimanali,
+      sentiero,
+      note || null
+    ]);
 
     res.status(201).json({
-      id: this.lastID,
+      id: rows[0].id,
       player_name,
       presenza,
       puntualita,
@@ -243,64 +218,65 @@ app.post('/api/admin/score', requireAdminApi, (req, res) => {
       sentiero,
       note
     });
-  });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'Errore durante il salvataggio del punteggio' });
+  }
 });
 
 // API admin: elenco ultimi punteggi inseriti (storico grezzo)
-app.get('/api/admin/scores', requireAdminApi, (req, res) => {
+app.get('/api/admin/scores', requireAdminApi, async (req, res) => {
   const limit = parseInt(req.query.limit, 10) || 20;
   const sql = `
     SELECT *
     FROM player_scores
-    ORDER BY datetime(created_at) DESC
-    LIMIT ?
+    ORDER BY created_at DESC
+    LIMIT $1
   `;
 
-  db.all(sql, [limit], (err, rows) => {
-    if (err) {
-      console.error(err);
-      return res.status(500).json({ error: 'Errore nel recupero dei punteggi' });
-    }
+  try {
+    const { rows } = await pool.query(sql, [limit]);
 
     const items = rows.map(r => ({
       id: r.id,
       name: r.player_name,
-      presenza: r.presenza || 0,
-      puntualita: r.puntualita || 0,
-      servizi: r.servizi || 0,
-      bonus: r.bonus || 0,
-      malus: r.malus || 0,
-      quest_settimanali: r.quest_settimanali || 0,
-      sentiero: r.sentiero || 0,
+      presenza: Number(r.presenza) || 0,
+      puntualita: Number(r.puntualita) || 0,
+      servizi: Number(r.servizi) || 0,
+      bonus: Number(r.bonus) || 0,
+      malus: Number(r.malus) || 0,
+      quest_settimanali: Number(r.quest_settimanali) || 0,
+      sentiero: Number(r.sentiero) || 0,
       note: r.note || '',
       total: computeTotal(r),
       created_at: r.created_at
     }));
 
     res.json(items);
-  });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'Errore nel recupero dei punteggi' });
+  }
 });
 
 // API admin: eliminazione di un punteggio specifico
-app.delete('/api/admin/score/:id', requireAdminApi, (req, res) => {
+app.delete('/api/admin/score/:id', requireAdminApi, async (req, res) => {
   const id = parseInt(req.params.id, 10);
   if (!Number.isInteger(id)) {
     return res.status(400).json({ error: 'ID non valido' });
   }
 
-  const sql = 'DELETE FROM player_scores WHERE id = ?';
-  db.run(sql, [id], function (err) {
-    if (err) {
-      console.error(err);
-      return res.status(500).json({ error: 'Errore durante l\'eliminazione del punteggio' });
-    }
-
-    if (this.changes === 0) {
+  const sql = 'DELETE FROM player_scores WHERE id = $1';
+  try {
+    const result = await pool.query(sql, [id]);
+    if (result.rowCount === 0) {
       return res.status(404).json({ error: 'Punteggio non trovato' });
     }
-
     return res.json({ success: true });
-  });
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: 'Errore durante l\'eliminazione del punteggio' });
+  }
 });
 
 // Pagina principale e admin (per sicurezza, in caso di SPA routing)
